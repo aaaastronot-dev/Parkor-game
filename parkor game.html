@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Parkour Mobile 3D - High Jump</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #000;
+            touch-action: none;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        #game-canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .overlay-menu {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            backdrop-filter: blur(5px);
+        }
+
+        #mobile-controls {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+        }
+
+        #joystick-area {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            width: 150px;
+            height: 150px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            pointer-events: auto;
+        }
+
+        #joystick-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 60px;
+            height: 60px;
+            background: rgba(255, 255, 255, 0.5);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px rgba(0,255,255,0.5);
+        }
+
+        #jump-btn {
+            position: absolute;
+            bottom: 40px;
+            right: 30px;
+            width: 90px;
+            height: 90px;
+            background: rgba(0, 255, 200, 0.2);
+            border: 2px solid rgba(0, 255, 200, 0.5);
+            border-radius: 50%;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 1.2rem;
+            user-select: none;
+            box-shadow: 0 0 15px rgba(0, 255, 200, 0.4);
+        }
+        
+        #jump-btn:active {
+            background: rgba(0, 255, 200, 0.5);
+            transform: scale(0.95);
+        }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 10px;
+            height: 10px;
+            background: white;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            mix-blend-mode: difference;
+            pointer-events: none;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="game-canvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="hud" class="hidden absolute top-4 left-0 w-full text-center pointer-events-none">
+            <h2 class="text-3xl font-bold text-white drop-shadow-md tracking-wider">SKOR: <span id="score">0</span></h2>
+        </div>
+
+        <div id="crosshair"></div>
+
+        <div id="start-menu" class="overlay-menu">
+            <h1 class="text-5xl md:text-7xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 mb-4 drop-shadow-lg text-center">PARKOUR<br>MOBILE</h1>
+            <p class="text-gray-300 mb-8 text-center max-w-md px-4">
+                Lompatan telah diperkuat! Capai platform yang lebih tinggi dengan mudah.
+            </p>
+            <button id="start-btn" class="px-8 py-4 bg-gradient-to-r from-cyan-500 to-blue-500 text-white font-bold rounded-full text-xl hover:scale-105 transition-transform shadow-[0_0_20px_rgba(0,255,255,0.4)]">
+                MULAI MAIN
+            </button>
+        </div>
+
+        <div id="game-over-menu" class="overlay-menu hidden">
+            <h1 class="text-6xl font-extrabold text-red-500 mb-2 drop-shadow-[0_0_10px_rgba(255,0,0,0.8)]">JATUH!</h1>
+            <p class="text-2xl text-white mb-8">Skor Akhir: <span id="final-score" class="font-bold text-cyan-400">0</span></p>
+            <button id="restart-btn" class="px-8 py-4 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-full text-xl hover:scale-105 transition-transform shadow-[0_0_20px_rgba(0,255,100,0.4)]">
+                MAIN LAGI
+            </button>
+        </div>
+
+        <div id="mobile-controls">
+            <div id="joystick-area">
+                <div id="joystick-knob"></div>
+            </div>
+            <div id="jump-btn">LOMPAT</div>
+        </div>
+    </div>
+
+    <script>
+        // --- KONFIGURASI GAME ---
+        const config = {
+            gravity: -32,        // Gravitasi sedikit lebih ringan
+            jumpForce: 18,       // Kekuatan lompatan ditingkatkan dari 15 ke 18
+            playerSpeed: 11,     // Kecepatan jalan sedikit ditingkatkan
+            eyeHeight: 2.0,
+            playerRadius: 0.5,
+            platformWidth: 5,
+            platformDepth: 8,
+            platformThickness: 1,
+            zSpacing: 12,
+        };
+
+        let scene, camera, renderer;
+        let platforms = [];
+        let isPlaying = false;
+        let score = 0;
+        let lastTime = performance.now();
+        
+        let isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        let joystickInput = { x: 0, y: 0 };
+        let isJumpingMobile = false;
+        
+        const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
+        let isPointerLocked = false;
+        
+        let yaw = 0;
+        let pitch = 0;
+
+        const player = {
+            position: new THREE.Vector3(0, 10, 0),
+            velocity: new THREE.Vector3(0, 0, 0),
+            box: new THREE.Box3(),
+            isGrounded: false
+        };
+
+        const uiScore = document.getElementById('score');
+        const uiFinalScore = document.getElementById('final-score');
+        const startMenu = document.getElementById('start-menu');
+        const gameOverMenu = document.getElementById('game-over-menu');
+        const hud = document.getElementById('hud');
+        const mobileControls = document.getElementById('mobile-controls');
+        const crosshair = document.getElementById('crosshair');
+
+        const colors = [0x00f3ff, 0xff003c, 0x00ff00, 0xff00ea, 0xffea00];
+        const platformMaterial = new THREE.MeshPhongMaterial({ 
+            color: 0xffffff,
+            emissive: 0x111111,
+            shininess: 100
+        });
+
+        function init() {
+            const canvas = document.getElementById('game-canvas');
+            
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+            scene.fog = new THREE.Fog(0x0a0a1a, 10, 80);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(20, 50, 20);
+            dirLight.castShadow = true;
+            dirLight.shadow.camera.top = 50;
+            dirLight.shadow.camera.bottom = -50;
+            dirLight.shadow.camera.left = -50;
+            dirLight.shadow.camera.right = 50;
+            scene.add(dirLight);
+
+            const lavaGeo = new THREE.PlaneGeometry(500, 500);
+            const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff0000, transparent: true, opacity: 0.3 });
+            const lava = new THREE.Mesh(lavaGeo, lavaMat);
+            lava.rotation.x = -Math.PI / 2;
+            lava.position.y = -20;
+            scene.add(lava);
+
+            window.addEventListener('resize', onWindowResize);
+            setupInput();
+            
+            document.getElementById('start-btn').addEventListener('click', startGame);
+            document.getElementById('restart-btn').addEventListener('click', startGame);
+
+            requestAnimationFrame(animate);
+        }
+
+        function createPlatform(x, y, z, width, depth, isStart = false) {
+            const geometry = new THREE.BoxGeometry(width, config.platformThickness, depth);
+            const mat = platformMaterial.clone();
+            mat.color.setHex(isStart ? 0x00f3ff : colors[Math.floor(Math.random() * colors.length)]);
+            
+            const mesh = new THREE.Mesh(geometry, mat);
+            mesh.position.set(x, y, z);
+            mesh.receiveShadow = true;
+            mesh.castShadow = true;
+            
+            const box = new THREE.Box3().setFromObject(mesh);
+            scene.add(mesh);
+            platforms.push({ mesh, box, passed: false });
+        }
+
+        function generateLevel(reset = false) {
+            if (reset) {
+                platforms.forEach(p => scene.remove(p.mesh));
+                platforms = [];
+                createPlatform(0, 0, 0, 10, 15, true);
+            }
+
+            const lastPlatform = platforms[platforms.length - 1];
+            const targetZ = player.position.z - 100;
+
+            let currentZ = lastPlatform.mesh.position.z;
+            
+            while (currentZ > targetZ) {
+                const lastX = lastPlatform.mesh.position.x;
+                const lastY = lastPlatform.mesh.position.y;
+                
+                const zGap = config.zSpacing + (Math.random() * 5); // Spasi sedikit lebih jauh karena lompatan lebih tinggi
+                currentZ -= zGap;
+
+                const maxJumpX = 7;
+                let newX = lastX + (Math.random() * maxJumpX * 2 - maxJumpX);
+                
+                // Variasi Y bisa sedikit lebih ekstrem ke atas
+                let newY = lastY + (Math.random() * 6 - 2.5);
+                if (newY > 18) newY = 18;
+                if (newY < -5) newY = -5;
+
+                const w = config.platformWidth + (Math.random() * 2 - 1);
+                const d = config.platformDepth + (Math.random() * 4 - 2);
+
+                createPlatform(newX, newY, currentZ, w, d);
+            }
+
+            platforms = platforms.filter(p => {
+                if (p.mesh.position.z > player.position.z + 15) {
+                    scene.remove(p.mesh);
+                    return false;
+                }
+                return true;
+            });
+        }
+
+        function setupInput() {
+            document.addEventListener('keydown', (e) => { if(keys.hasOwnProperty(e.code)) keys[e.code] = true; });
+            document.addEventListener('keyup', (e) => { if(keys.hasOwnProperty(e.code)) keys[e.code] = false; });
+
+            if (!isTouchDevice) {
+                const canvas = document.getElementById('game-canvas');
+                canvas.addEventListener('click', () => {
+                    if (isPlaying) canvas.requestPointerLock();
+                });
+
+                document.addEventListener('pointerlockchange', () => {
+                    isPointerLocked = (document.pointerLockElement === canvas);
+                });
+
+                document.addEventListener('mousemove', (e) => {
+                    if (isPointerLocked && isPlaying) {
+                        const movementX = e.movementX || 0;
+                        const movementY = e.movementY || 0;
+                        yaw -= movementX * 0.002;
+                        pitch -= movementY * 0.002;
+                        pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, pitch));
+                    }
+                });
+            }
+
+            const joystickArea = document.getElementById('joystick-area');
+            const joystickKnob = document.getElementById('joystick-knob');
+            const jumpBtn = document.getElementById('jump-btn');
+            
+            let joystickTouchId = null;
+            let lookTouchId = null;
+            let lookLastX = 0;
+            let lookLastY = 0;
+            const joystickCenter = { x: 0, y: 0 };
+            const maxRadius = 50;
+
+            document.getElementById('game-canvas').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    if (touch.clientX > window.innerWidth / 2) {
+                        lookTouchId = touch.identifier;
+                        lookLastX = touch.clientX;
+                        lookLastY = touch.clientY;
+                    }
+                }
+            }, {passive: false});
+
+            document.getElementById('game-canvas').addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    if (touch.identifier === lookTouchId) {
+                        const deltaX = touch.clientX - lookLastX;
+                        const deltaY = touch.clientY - lookLastY;
+                        yaw -= deltaX * 0.005;
+                        pitch -= deltaY * 0.005;
+                        pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, pitch));
+                        lookLastX = touch.clientX;
+                        lookLastY = touch.clientY;
+                    }
+                }
+            }, {passive: false});
+
+            document.getElementById('game-canvas').addEventListener('touchend', (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === lookTouchId) {
+                        lookTouchId = null;
+                    }
+                }
+            });
+
+            joystickArea.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                const touch = e.changedTouches[0];
+                joystickTouchId = touch.identifier;
+                const rect = joystickArea.getBoundingClientRect();
+                joystickCenter.x = rect.left + rect.width / 2;
+                joystickCenter.y = rect.top + rect.height / 2;
+                updateJoystick(touch.clientX, touch.clientY);
+            }, {passive: false});
+
+            joystickArea.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === joystickTouchId) {
+                        updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+                    }
+                }
+            }, {passive: false});
+
+            const resetJoystick = () => {
+                joystickTouchId = null;
+                joystickInput = { x: 0, y: 0 };
+                joystickKnob.style.transform = `translate(-50%, -50%)`;
+            };
+
+            joystickArea.addEventListener('touchend', resetJoystick);
+            joystickArea.addEventListener('touchcancel', resetJoystick);
+
+            function updateJoystick(clientX, clientY) {
+                let dx = clientX - joystickCenter.x;
+                let dy = clientY - joystickCenter.y;
+                let distance = Math.sqrt(dx*dx + dy*dy);
+                
+                if (distance > maxRadius) {
+                    dx = (dx / distance) * maxRadius;
+                    dy = (dy / distance) * maxRadius;
+                }
+                
+                joystickKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+                joystickInput.x = dx / maxRadius;
+                joystickInput.y = dy / maxRadius; 
+            }
+
+            jumpBtn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                isJumpingMobile = true;
+            }, {passive: false});
+            
+            jumpBtn.addEventListener('touchend', () => {
+                isJumpingMobile = false;
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function startGame() {
+            startMenu.classList.add('hidden');
+            gameOverMenu.classList.add('hidden');
+            hud.classList.remove('hidden');
+            
+            if (isTouchDevice) {
+                mobileControls.style.display = 'block';
+            } else {
+                crosshair.style.display = 'block';
+                document.getElementById('game-canvas').requestPointerLock();
+            }
+
+            score = 0;
+            uiScore.innerText = score;
+            yaw = 0;
+            pitch = 0;
+            
+            player.position.set(0, 10 + config.eyeHeight, 0); 
+            player.velocity.set(0, 0, 0);
+            
+            generateLevel(true);
+            lastTime = performance.now();
+            isPlaying = true;
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            hud.classList.add('hidden');
+            mobileControls.style.display = 'none';
+            crosshair.style.display = 'none';
+            
+            if (!isTouchDevice && document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+
+            uiFinalScore.innerText = score;
+            gameOverMenu.classList.remove('hidden');
+        }
+
+        function updatePhysics(dt) {
+            player.velocity.y += config.gravity * dt;
+
+            let moveX = 0;
+            let moveZ = 0;
+
+            if (isTouchDevice) {
+                moveX = joystickInput.x;
+                moveZ = joystickInput.y;
+            } else {
+                if (keys.KeyW) moveZ = -1;
+                if (keys.KeyS) moveZ = 1;
+                if (keys.KeyA) moveX = -1;
+                if (keys.KeyD) moveX = 1;
+            }
+
+            const inputVector = new THREE.Vector2(moveX, moveZ);
+            if (inputVector.length() > 1) inputVector.normalize();
+
+            const direction = new THREE.Vector3(inputVector.x, 0, inputVector.y);
+            direction.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+
+            player.position.x += direction.x * config.playerSpeed * dt;
+            player.position.z += direction.z * config.playerSpeed * dt;
+            player.position.y += player.velocity.y * dt;
+
+            player.box.setFromCenterAndSize(
+                new THREE.Vector3(player.position.x, player.position.y - (config.eyeHeight / 2), player.position.z), 
+                new THREE.Vector3(config.playerRadius * 2, config.eyeHeight, config.playerRadius * 2)
+            );
+
+            player.isGrounded = false;
+            
+            for (let i = 0; i < platforms.length; i++) {
+                let p = platforms[i];
+                p.box.setFromObject(p.mesh);
+
+                if (player.box.intersectsBox(p.box)) {
+                    const playerBottom = player.box.min.y;
+                    const platformTop = p.box.max.y;
+                    
+                    if (player.velocity.y <= 0 && playerBottom >= platformTop - 0.8) {
+                        player.position.y = platformTop + config.eyeHeight; 
+                        player.velocity.y = 0;
+                        player.isGrounded = true;
+
+                        if (!p.passed && !p.mesh.geometry.parameters.width.toString().includes("10")) {
+                            p.passed = true;
+                            score += 10;
+                            uiScore.innerText = score;
+                            p.mesh.material.emissive.setHex(0x555555);
+                            setTimeout(() => { if(p.mesh) p.mesh.material.emissive.setHex(0x111111); }, 300);
+                        }
+                    } else {
+                        player.position.x -= direction.x * config.playerSpeed * dt;
+                        player.position.z -= direction.z * config.playerSpeed * dt;
+                    }
+                }
+            }
+
+            const wantToJump = keys.Space || isJumpingMobile;
+            if (wantToJump && player.isGrounded) {
+                player.velocity.y = config.jumpForce;
+                player.isGrounded = false;
+                keys.Space = false;
+                isJumpingMobile = false;
+            }
+
+            if (player.position.y < -15) {
+                gameOver();
+            }
+
+            camera.position.copy(player.position);
+            camera.rotation.set(0, 0, 0);
+            camera.rotateY(yaw);
+            camera.rotateX(pitch);
+
+            generateLevel();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const timeNow = performance.now();
+            const dt = Math.min((timeNow - lastTime) / 1000, 0.1); 
+            lastTime = timeNow;
+
+            if (isPlaying) {
+                updatePhysics(dt);
+            } else {
+                camera.position.set(0, 15, 10);
+                camera.lookAt(0, 0, -20);
+                camera.position.x = Math.sin(timeNow * 0.0005) * 15;
+                camera.position.z = Math.cos(timeNow * 0.0005) * 15 - 10;
+                camera.lookAt(0, 0, -20);
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
